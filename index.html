@@ -177,11 +177,6 @@
       box-shadow: inset 0 0 0 2px rgba(255, 235, 140, 0.45);
     }
 
-    .sq.highlight-lastmove {
-      background: rgba(255, 214, 120, 0.28);
-      box-shadow: inset 0 0 0 2px rgba(255, 220, 130, 0.25);
-    }
-
     .sq.highlight-check {
       background: radial-gradient(ellipse at center, rgba(220, 60, 50, 0.62) 0%, rgba(220, 60, 50, 0.18) 65%, rgba(220, 60, 50, 0.0) 100%);
     }
@@ -241,6 +236,14 @@
       cursor: grabbing;
       filter: drop-shadow(0 16px 18px rgba(30,15,5,0.45)) brightness(1.05);
       transition: filter 0.12s ease;
+      z-index: 10000 !important;
+    }
+    .piece-animation {
+      position: absolute;
+      display: block;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
       z-index: 10000 !important;
     }
     .piece.ghost {
@@ -324,6 +327,33 @@
       align-items: center;
       gap: 10px;
       margin-left: auto;
+    }
+
+    .difficulty-control {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #76583e;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .difficulty-control select {
+      appearance: none;
+      -webkit-appearance: none;
+      border: 1px solid #c9ad87;
+      border-radius: 10px;
+      padding: 10px 30px 10px 12px;
+      color: #5a3a24;
+      font: 600 14px 'DM Sans', sans-serif;
+      background: #f9f3e7
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%2376583e' stroke-width='1.6'/%3E%3C/svg%3E")
+        no-repeat right 10px center;
+      cursor: pointer;
+    }
+    .difficulty-control select:focus-visible {
+      outline: 3px solid rgba(184, 106, 60, 0.28);
+      outline-offset: 2px;
     }
 
     .btn {
@@ -524,7 +554,7 @@
       body { padding: 16px 10px 24px; }
       .status-bar { padding: 12px 16px; }
       .status-main { font-size: 20px; }
-      .status-actions { width: 100%; margin-left: 0; justify-content: flex-start; }
+      .status-actions { width: 100%; margin-left: 0; justify-content: flex-start; flex-wrap: wrap; }
       .btn { padding: 10px 16px; }
       .promo-dialog { min-width: 0; width: min(340px, calc(100vw - 40px)); padding: 18px 16px; }
       .promo-choice { width: 72px; height: 100px; }
@@ -535,9 +565,9 @@
 <body>
   <div class="page">
     <header class="masthead">
-      <div class="eyebrow">A Cozy Game for Two</div>
+      <div class="eyebrow">Play the Midnight Cats</div>
       <h1>Cat Chess</h1>
-      <p class="tagline">A tiny wooden-board battle, with cats instead of crowns.</p>
+      <p class="tagline">Lead the cream cats against a purring computer opponent.</p>
     </header>
 
     <div class="game-wrap">
@@ -570,6 +600,13 @@
           </div>
         </div>
         <div class="status-actions">
+          <label class="difficulty-control" for="aiDifficulty">Computer
+            <select id="aiDifficulty" aria-label="Computer difficulty">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
           <button class="btn" id="btnFlip" type="button" title="Flip the board">Flip board</button>
           <button class="btn btn-primary" id="btnNew" type="button" title="Start a new game">New game</button>
         </div>
@@ -600,19 +637,31 @@
     const IMG_W = 1616;
     const IMG_H = 1296;
 
-    const TL = {x: 278, y: 364};   // top-left of a8
-    const TR = {x: 1368, y: 365};  // top-right of h8
-    const BL = {x: 265, y: 1072};  // bottom-left of a1
-    const BR = {x: 1378, y: 1070}; // bottom-right of h1
+    // Corners follow the playable-board outline in board.webp.
+    const TL = {x: 298, y: 247};   // top-left of a8
+    const TR = {x: 1306, y: 247};  // top-right of h8
+    const BL = {x: 137, y: 1082}; // bottom-left of a1
+    const BR = {x: 1490, y: 1082}; // bottom-right of h1
+
+    // The square rows in the artwork are not evenly spaced in image pixels.
+    // Use the visible horizontal grid lines instead of linear interpolation
+    // from the far to the near edge; this keeps each piece inside its square.
+    const GRID_ROW_Y = [247, 337, 436, 527, 624, 728, 846, 963, 1082];
 
     function lerp(a, b, t) {
       return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
     }
 
     function bilerp(u, v) {
-      const top = lerp(TL, TR, u);
-      const bot = lerp(BL, BR, u);
-      return lerp(top, bot, v);
+      const rowPosition = Math.max(0, Math.min(1, v)) * 8;
+      const row = Math.min(7, Math.floor(rowPosition));
+      const rowT = rowPosition - row;
+      const left = lerp(TL, BL, v);
+      const right = lerp(TR, BR, v);
+      return {
+        x: left.x + (right.x - left.x) * u,
+        y: GRID_ROW_Y[row] + (GRID_ROW_Y[row + 1] - GRID_ROW_Y[row]) * rowT
+      };
     }
 
     // Square rect (bounding box) for click/hover target
@@ -650,30 +699,81 @@
     // ---------------------------------------------------------------
     // Piece images
     // ---------------------------------------------------------------
+    // Bump the query version when regenerating sprites so browsers don't keep
+    // showing an older crop from cache.
+    const PIECE_ASSET_VERSION = 'piece-animations-v6';
+    const pieceAsset = (path) => `${path}?v=${PIECE_ASSET_VERSION}`;
     const PIECE_IMG = {
       w: {
-        k: 'pieces/w_king.png',
-        q: 'pieces/w_queen.png',
-        r: 'pieces/w_rook.png',
-        b: 'pieces/w_bishop.png',
-        n: 'pieces/w_knight.png',
-        p: 'pieces/w_pawn.png',
+        k: pieceAsset('pieces/w_king.png'),
+        q: pieceAsset('pieces/w_queen.png'),
+        r: pieceAsset('pieces/w_rook.png'),
+        b: pieceAsset('pieces/w_bishop.png'),
+        n: pieceAsset('pieces/w_knight.png'),
+        p: pieceAsset('pieces/w_pawn.png'),
       },
       b: {
-        k: 'pieces/b_king.png',
-        q: 'pieces/b_queen.png',
-        r: 'pieces/b_rook.png',
-        b: 'pieces/b_bishop.png',
-        n: 'pieces/b_knight.png',
-        p: 'pieces/b_pawn.png',
+        k: pieceAsset('pieces/b_king.png'),
+        q: pieceAsset('pieces/b_queen.png'),
+        r: pieceAsset('pieces/b_rook.png'),
+        b: pieceAsset('pieces/b_bishop.png'),
+        n: pieceAsset('pieces/b_knight.png'),
+        p: pieceAsset('pieces/b_pawn.png'),
       }
     };
 
-    // Specific images for starting knights so they face inward (toward center)
-    const START_KNIGHT_IMG = {
-      b: { 1: 'pieces/b_knight_ks.png', 6: 'pieces/b_knight_qs.png' }, // b8 faces right, g8 faces left
-      w: { 1: 'pieces/w_knight_qs.png', 6: 'pieces/w_knight_ks.png' }, // b1 faces right, g1 faces left
+    // Use every distinct starting-rank sprite from the sheet, including the
+    // inward-facing knights and separate left/right rooks and bishops.
+    const START_PIECE_IMG = {
+      b: ['pieces/b_rook_ks.png', 'pieces/b_knight_ks.png', 'pieces/b_bishop_ks.png', 'pieces/b_queen.png', 'pieces/b_king.png', 'pieces/b_bishop_qs.png', 'pieces/b_knight_qs.png', 'pieces/b_rook_qs.png'].map(pieceAsset),
+      w: ['pieces/w_rook_ks.png', 'pieces/w_knight_qs.png', 'pieces/w_bishop_ks.png', 'pieces/w_queen.png', 'pieces/w_king.png', 'pieces/w_bishop_qs.png', 'pieces/w_knight_ks.png', 'pieces/w_rook_qs.png'].map(pieceAsset),
     };
+
+    const PAWN_IMG = {
+      w: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/w_pawn_${i}.png`)),
+      b: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/b_pawn_${i}.png`)),
+    };
+    const PAWN_ANIMATION_FRAMES = {
+      b: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/b/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/b/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/b/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+      w: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/w/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/w/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/pawn_anim/w/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+    };
+    const BISHOP_ANIMATION_FRAMES = {
+      b: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/bishop_anim/b/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/bishop_anim/b/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/bishop_anim/b/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+    };
+    const KNIGHT_ANIMATION_FRAMES = {
+      b: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/knight_anim/b/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/knight_anim/b/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/knight_anim/b/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+    };
+    const ROOK_ANIMATION_FRAMES = {
+      b: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/rook_anim/b/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/rook_anim/b/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/rook_anim/b/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+    };
+    const QUEEN_ANIMATION_FRAMES = {
+      b: {
+        rise: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/queen_anim/b/rise/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        forward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/queen_anim/b/forward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+        backward: Array.from({ length: 8 }, (_, i) => pieceAsset(`pieces/queen_anim/b/backward/frame_${String(i + 1).padStart(2, '0')}.png`)),
+      },
+    };
+    const ANIMATION_IMAGE_CACHE = new Map();
 
     const PIECE_NAME = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
     const PIECE_VALUE = { k: 0, q: 9, r: 5, b: 3, n: 3, p: 1 };
@@ -693,6 +793,7 @@
     const promoChoices = document.getElementById('promoChoices');
     const btnNew = document.getElementById('btnNew');
     const btnFlip = document.getElementById('btnFlip');
+    const aiDifficultySelect = document.getElementById('aiDifficulty');
 
     // ---------------------------------------------------------------
     // Game state
@@ -706,11 +807,19 @@
     let history = [];
     let selected = null;
     let legalMoves = [];
-    let lastMove = null;
     let gameOver = false;
     let flipped = false;
     let pendingPromotion = null; // {move, color}
     let nextPieceId = 1;
+    let aiThinking = false;
+    let aiTimer = null;
+    let aiRequestId = 0;
+    let pieceAnimationActive = false;
+    let pieceAnimationTimer = null;
+    let pieceAnimationToken = 0;
+    let pieceAnimationOverlay = null;
+    let pieceAnimationPieceEl = null;
+    let pendingComputerMove = false;
 
     // Move object: { from:{row,col}, to:{row,col}, piece, captured, promotion, flags:{castle,ep,doublePush} }
     // flags.castle = 'K' or 'Q' or null
@@ -728,19 +837,17 @@
       const back = ['r','n','b','q','k','b','n','r'];
       for (let c = 0; c < 8; c++) {
         // Black back rank (row 0 = rank 8)
-        let bImg = PIECE_IMG.b[back[c]];
-        if (back[c] === 'n') bImg = START_KNIGHT_IMG.b[c] || bImg;
+        const bImg = START_PIECE_IMG.b[c] || PIECE_IMG.b[back[c]];
         b[0][c] = makePiece('b', back[c], bImg);
 
         // Black pawns
-        b[1][c] = makePiece('b', 'p');
+        b[1][c] = makePiece('b', 'p', PAWN_IMG.b[c]);
 
         // White pawns
-        b[6][c] = makePiece('w', 'p');
+        b[6][c] = makePiece('w', 'p', PAWN_IMG.w[c]);
 
         // White back rank (row 7 = rank 1)
-        let wImg = PIECE_IMG.w[back[c]];
-        if (back[c] === 'n') wImg = START_KNIGHT_IMG.w[c] || wImg;
+        const wImg = START_PIECE_IMG.w[c] || PIECE_IMG.w[back[c]];
         b[7][c] = makePiece('w', back[c], wImg);
       }
       return b;
@@ -988,7 +1095,13 @@
 
       // place piece (or promoted piece)
       if (move.promotion) {
-        nb[move.to.row][move.to.col] = makePiece(piece.color, move.promotion);
+        // This is a temporary search/legality board, so don't allocate a new
+        // game-piece id while simulating the promoted form.
+        nb[move.to.row][move.to.col] = {
+          ...piece,
+          type: move.promotion,
+          img: PIECE_IMG[piece.color][move.promotion]
+        };
       } else {
         nb[move.to.row][move.to.col] = { ...piece };
       }
@@ -1031,6 +1144,168 @@
         }
       }
       return result;
+    }
+
+    // ---------------------------------------------------------------
+    // Black-side computer opponent
+    // ---------------------------------------------------------------
+    function legalMovesForPosition(b, color, rights, epSquare) {
+      const previousRights = castling;
+      const previousEp = enPassant;
+      castling = rights;
+      enPassant = epSquare;
+      try {
+        return allLegalMoves(b, color);
+      } finally {
+        castling = previousRights;
+        enPassant = previousEp;
+      }
+    }
+
+    function nextSearchRights(rights, b, move) {
+      const next = { ...rights };
+      const moving = b[move.from.row][move.from.col];
+      const captured = move.enPassant ? b[move.from.row][move.to.col] : b[move.to.row][move.to.col];
+      if (moving.type === 'k') {
+        if (moving.color === 'w') { next.wK = false; next.wQ = false; }
+        else { next.bK = false; next.bQ = false; }
+      }
+      if (moving.type === 'r') {
+        if (move.from.row === 7 && move.from.col === 0) next.wQ = false;
+        if (move.from.row === 7 && move.from.col === 7) next.wK = false;
+        if (move.from.row === 0 && move.from.col === 0) next.bQ = false;
+        if (move.from.row === 0 && move.from.col === 7) next.bK = false;
+      }
+      if (captured && captured.type === 'r') {
+        if (move.to.row === 7 && move.to.col === 0) next.wQ = false;
+        if (move.to.row === 7 && move.to.col === 7) next.wK = false;
+        if (move.to.row === 0 && move.to.col === 0) next.bQ = false;
+        if (move.to.row === 0 && move.to.col === 7) next.bK = false;
+      }
+      return next;
+    }
+
+    function searchChild(b, move, rights) {
+      const nextRights = nextSearchRights(rights, b, move);
+      const nextEp = move.doublePush
+        ? { row: (move.from.row + move.to.row) / 2, col: move.from.col }
+        : null;
+      const previousPieceId = nextPieceId;
+      const nextBoard = makeMoveOnBoard(b, move);
+      // Search-only promoted pieces don't need permanent UI ids.
+      nextPieceId = previousPieceId;
+      return { board: nextBoard, rights: nextRights, ep: nextEp };
+    }
+
+    function moveOrderScore(move, b) {
+      const attacker = b[move.from.row][move.from.col];
+      const captured = move.capture;
+      let score = captured ? PIECE_VALUE[captured.type] * 10 - PIECE_VALUE[attacker.type] : 0;
+      if (move.promotion) score += PIECE_VALUE[move.promotion] * 10;
+      if (move.castle) score += 15;
+      const centerDistance = Math.abs(3.5 - move.to.col) + Math.abs(3.5 - move.to.row);
+      score += 7 - centerDistance;
+      return score;
+    }
+
+    function evaluatePosition(b) {
+      const values = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 0 };
+      let score = 0; // positive is good for Black
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const piece = b[r][c];
+          if (!piece) continue;
+          const sign = piece.color === 'b' ? 1 : -1;
+          let value = values[piece.type];
+          const center = 7 - Math.abs(3.5 - r) - Math.abs(3.5 - c);
+          if (piece.type === 'p') {
+            value += (piece.color === 'b' ? r - 1 : 6 - r) * 7 + center * 2;
+          } else if (piece.type === 'n' || piece.type === 'b') {
+            value += center * (piece.type === 'n' ? 7 : 4);
+          } else if (piece.type === 'q') {
+            value += center * 2;
+          }
+          score += sign * value;
+        }
+      }
+      if (inCheck(b, 'b')) score -= 28;
+      if (inCheck(b, 'w')) score += 28;
+      return score;
+    }
+
+    function searchPosition(b, color, depth, alpha, beta, rights, epSquare, ply) {
+      if (depth <= 0) return evaluatePosition(b);
+      const moves = legalMovesForPosition(b, color, rights, epSquare);
+      if (moves.length === 0) {
+        if (!inCheck(b, color)) return 0;
+        return color === 'b' ? -100000 + ply : 100000 - ply;
+      }
+      moves.sort((a, z) => moveOrderScore(z, b) - moveOrderScore(a, b));
+
+      if (color === 'b') {
+        let best = -Infinity;
+        for (const move of moves) {
+          const child = searchChild(b, move, rights);
+          best = Math.max(best, searchPosition(child.board, 'w', depth - 1, alpha, beta, child.rights, child.ep, ply + 1));
+          alpha = Math.max(alpha, best);
+          if (beta <= alpha) break;
+        }
+        return best;
+      }
+
+      let best = Infinity;
+      for (const move of moves) {
+        const child = searchChild(b, move, rights);
+        best = Math.min(best, searchPosition(child.board, 'b', depth - 1, alpha, beta, child.rights, child.ep, ply + 1));
+        beta = Math.min(beta, best);
+        if (beta <= alpha) break;
+      }
+      return best;
+    }
+
+    function chooseComputerMove() {
+      const moves = allLegalMoves(board, 'b');
+      if (moves.length === 0) return null;
+      moves.sort((a, z) => moveOrderScore(z, board) - moveOrderScore(a, board));
+      const level = aiDifficultySelect.value;
+
+      if (level === 'easy') {
+        const choiceCount = Math.max(1, Math.ceil(moves.length * 0.35));
+        return moves[Math.floor(Math.random() * choiceCount)];
+      }
+
+      const depth = level === 'hard' ? 4 : 2;
+      let bestMove = moves[0];
+      let bestScore = -Infinity;
+      let alpha = -Infinity;
+      const beta = Infinity;
+      for (const move of moves) {
+        const child = searchChild(board, move, castling);
+        const score = searchPosition(child.board, 'w', depth - 1, alpha, beta, child.rights, child.ep, 1);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMove = move;
+        }
+        alpha = Math.max(alpha, bestScore);
+      }
+      return bestMove;
+    }
+
+    function scheduleComputerMove() {
+      if (gameOver || turn !== 'b') return;
+      aiThinking = true;
+      const level = aiDifficultySelect.value;
+      statusMain.textContent = 'Computer is thinking…';
+      statusSub.textContent = `${level[0].toUpperCase() + level.slice(1)} difficulty · Black to move`;
+      turnDot.className = 'turn-dot black';
+      const requestId = ++aiRequestId;
+      aiTimer = setTimeout(() => {
+        if (requestId !== aiRequestId || turn !== 'b' || gameOver) return;
+        const move = chooseComputerMove();
+        aiThinking = false;
+        aiTimer = null;
+        if (move) applyMove(move);
+      }, level === 'easy' ? 300 : level === 'medium' ? 400 : 500);
     }
 
     function hasAnyLegalMove(b, color) {
@@ -1174,13 +1449,27 @@
         san,
         captured: capturedPiece ? { ...capturedPiece } : null,
       });
-      lastMove = { from: { ...move.from }, to: { ...move.to } };
       turn = turn === 'w' ? 'b' : 'w';
       selected = null;
       legalMoves = [];
 
       updateGameStatus();
       render();
+      if (!move.promotion && movingPiece.type === 'p') {
+        animatePieceMove(movingPiece, move, PAWN_ANIMATION_FRAMES[movingPiece.color]);
+      } else if (!move.promotion && movingPiece.type === 'b' && movingPiece.color === 'b') {
+        animatePieceMove(movingPiece, move, BISHOP_ANIMATION_FRAMES.b);
+      } else if (!move.promotion && movingPiece.type === 'n' && movingPiece.color === 'b') {
+        animatePieceMove(movingPiece, move, KNIGHT_ANIMATION_FRAMES.b, true);
+      } else if (!move.promotion && movingPiece.type === 'r' && movingPiece.color === 'b') {
+        animatePieceMove(movingPiece, move, ROOK_ANIMATION_FRAMES.b);
+      } else if (!move.promotion && movingPiece.type === 'q' && movingPiece.color === 'b') {
+        animatePieceMove(movingPiece, move, QUEEN_ANIMATION_FRAMES.b);
+      }
+      if (!gameOver && turn === 'b') {
+        if (pieceAnimationActive) pendingComputerMove = true;
+        else scheduleComputerMove();
+      }
     }
 
     function updateGameStatus() {
@@ -1253,6 +1542,7 @@
     // ---------------------------------------------------------------
     const squareEls = {}; // key "row,col" -> element
     const pieceEls = new Map(); // piece.id -> img element
+    const PIECE_ART_PADDING = 14; // transparent safety margin around sprite crops
 
     function sqKey(row, col) { return row + ',' + col; }
 
@@ -1311,14 +1601,6 @@
 
     function renderHighlights() {
       clearHighlights();
-
-      // Last move
-      if (lastMove) {
-        const fromEl = squareEls[sqKey(lastMove.from.row, lastMove.from.col)];
-        const toEl = squareEls[sqKey(lastMove.to.row, lastMove.to.col)];
-        if (fromEl) fromEl.classList.add('highlight-lastmove');
-        if (toEl) toEl.classList.add('highlight-lastmove');
-      }
 
       // Check
       const kp = kingPos(board, turn);
@@ -1421,7 +1703,10 @@
       // for this board (a ~136px reference square).
       const sqW = squareWidthAtRow(d.row);
       const baseScale = sqW / 136;
-      const scale = baseScale * depthScale;
+      // The original artwork overfilled the squares. Keep a consistent 30%
+      // reduction while retaining perspective scaling across the board.
+      const PIECE_SIZE_FACTOR = 0.7;
+      const scale = baseScale * depthScale * PIECE_SIZE_FACTOR;
 
       const w = nw * scale;
       const h = nh * scale;
@@ -1429,12 +1714,122 @@
       img.style.width = w + 'px';
       img.style.height = h + 'px';
       img.style.left = (anchor.x - w / 2) + 'px';
-      img.style.top = (anchor.y - h) + 'px';
+      // Keep the painted base on the square anchor; the crop's transparent
+      // bottom margin prevents tips (especially the knight tails) being cut.
+      img.style.top = (anchor.y - h + PIECE_ART_PADDING * scale) + 'px';
 
       // z-index: pieces lower on the board (larger display row) should be on top
       const type = img.dataset.type || '';
       const typeBonus = type === 'k' ? 3 : type === 'q' ? 2 : type === 'r' ? 1 : 0;
       img.style.zIndex = String(100 + d.row * 10 + typeBonus);
+    }
+
+    function pieceVisibleWidthAt(pieceEl, displayRow) {
+      const naturalWidth = pieceEl.naturalWidth || 140;
+      const depthScale = 0.94 + (displayRow / 7) * 0.10;
+      const scale = (squareWidthAtRow(displayRow) / 136) * depthScale * 0.7;
+      return Math.max(1, (naturalWidth - PIECE_ART_PADDING * 2) * scale);
+    }
+
+    function finishPieceAnimation(token) {
+      if (token !== pieceAnimationToken) return;
+      if (pieceAnimationTimer !== null) clearTimeout(pieceAnimationTimer);
+      pieceAnimationTimer = null;
+      if (pieceAnimationOverlay) pieceAnimationOverlay.remove();
+      pieceAnimationOverlay = null;
+      if (pieceAnimationPieceEl) pieceAnimationPieceEl.style.visibility = '';
+      pieceAnimationPieceEl = null;
+      pieceAnimationActive = false;
+      btnFlip.disabled = false;
+      if (pendingComputerMove && turn === 'b' && !gameOver) {
+        pendingComputerMove = false;
+        scheduleComputerMove();
+      }
+    }
+
+    function cancelPieceAnimation() {
+      pieceAnimationToken++;
+      if (pieceAnimationTimer !== null) clearTimeout(pieceAnimationTimer);
+      pieceAnimationTimer = null;
+      if (pieceAnimationOverlay) pieceAnimationOverlay.remove();
+      pieceAnimationOverlay = null;
+      if (pieceAnimationPieceEl) pieceAnimationPieceEl.style.visibility = '';
+      pieceAnimationPieceEl = null;
+      pieceAnimationActive = false;
+      pendingComputerMove = false;
+      btnFlip.disabled = false;
+    }
+
+    function animatePieceMove(piece, move, frames, jump = false) {
+      const stationaryPiece = pieceEls.get(piece.id);
+      if (!stationaryPiece) return false;
+
+      const fromDisplay = displayPos(move.from.col, move.from.row);
+      const toDisplay = displayPos(move.to.col, move.to.row);
+      const fromAnchor = pieceAnchor(fromDisplay.col, fromDisplay.row);
+      const toAnchor = pieceAnchor(toDisplay.col, toDisplay.row);
+      const jumpLift = jump
+        ? Math.max(squareRect(fromDisplay.col, fromDisplay.row).h, squareRect(toDisplay.col, toDisplay.row).h) * 0.55
+        : 0;
+      const direction = toDisplay.row > fromDisplay.row ? 'forward' : 'backward';
+      const sequence = [
+        ...frames.rise.map(src => ({ src, phase: 'rise', progress: 0 })),
+        ...frames[direction].map((src, i) => ({ src, phase: 'walk', progress: i / 7 })),
+      ];
+      const fromWidth = pieceVisibleWidthAt(stationaryPiece, fromDisplay.row);
+      const toWidth = pieceVisibleWidthAt(stationaryPiece, toDisplay.row);
+      const token = ++pieceAnimationToken;
+
+      pieceAnimationActive = true;
+      pieceAnimationPieceEl = stationaryPiece;
+      stationaryPiece.style.visibility = 'hidden';
+      btnFlip.disabled = true;
+
+      const overlay = document.createElement('img');
+      overlay.className = 'piece-animation';
+      overlay.alt = '';
+      overlay.draggable = false;
+      pieceAnimationOverlay = overlay;
+      piecesLayer.appendChild(overlay);
+
+      let frameIndex = 0;
+      const drawFrame = () => {
+        if (token !== pieceAnimationToken) return;
+        if (frameIndex >= sequence.length) {
+          finishPieceAnimation(token);
+          return;
+        }
+
+        const frame = sequence[frameIndex++];
+        const positionFrame = (frameImage) => {
+          if (token !== pieceAnimationToken || !frameImage.naturalWidth) return;
+          const progress = frame.phase === 'rise' ? 0 : frame.progress;
+          const anchor = {
+            x: fromAnchor.x + (toAnchor.x - fromAnchor.x) * progress,
+            y: fromAnchor.y + (toAnchor.y - fromAnchor.y) * progress - Math.sin(Math.PI * progress) * jumpLift,
+          };
+          const targetWidth = fromWidth + (toWidth - fromWidth) * progress;
+          const frameScale = targetWidth / Math.max(1, frameImage.naturalWidth - 16);
+          const width = frameImage.naturalWidth * frameScale;
+          const height = frameImage.naturalHeight * frameScale;
+          overlay.style.width = width + 'px';
+          overlay.style.height = height + 'px';
+          overlay.style.left = (anchor.x - width / 2) + 'px';
+          overlay.style.top = (anchor.y - height + 8 * frameScale) + 'px';
+        };
+
+        const cachedFrame = ANIMATION_IMAGE_CACHE.get(frame.src);
+        overlay.onload = () => positionFrame(overlay);
+        overlay.src = frame.src;
+        if (cachedFrame && cachedFrame.complete && cachedFrame.naturalWidth) {
+          positionFrame(cachedFrame);
+        } else if (overlay.complete && overlay.naturalWidth) {
+          positionFrame(overlay);
+        }
+        pieceAnimationTimer = setTimeout(drawFrame, 65);
+      };
+      drawFrame();
+      return true;
     }
 
     function renderMoveLog() {
@@ -1518,9 +1913,14 @@
       return legalMoves.filter(m => m.to.row === row && m.to.col === col);
     }
 
+    function isHumanTurn() {
+      return turn === 'w' && !gameOver && !aiThinking && !pieceAnimationActive;
+    }
+
     function trySelectSquare(row, col) {
+      if (!isHumanTurn()) return false;
       const p = board[row][col];
-      if (p && p.color === turn && !gameOver) {
+      if (p && p.color === turn) {
         // Select this piece
         if (selected && selected.row === row && selected.col === col) {
           // toggle off
@@ -1537,7 +1937,7 @@
     }
 
     function tryMoveTo(row, col) {
-      if (!selected) return false;
+      if (!isHumanTurn() || !selected) return false;
       const candidates = getLegalMovesTo(row, col);
       if (candidates.length === 0) return false;
 
@@ -1571,6 +1971,7 @@
         }
         return;
       }
+      if (turn !== 'w' || aiThinking || pieceAnimationActive) return;
 
       // If clicking a legal move target, move there
       if (selected) {
@@ -1638,7 +2039,7 @@
     }
 
     function onPointerDown(e) {
-      if (pendingPromotion) return;
+      if (pendingPromotion || !isHumanTurn()) return;
       if (e.button !== 0) return; // left button only
 
       const pt = clientToScene(e.clientX, e.clientY);
@@ -1857,6 +2258,11 @@
     });
 
     function newGame() {
+      cancelPieceAnimation();
+      if (aiTimer !== null) clearTimeout(aiTimer);
+      aiTimer = null;
+      aiThinking = false;
+      aiRequestId++;
       board = initialBoard();
       turn = 'w';
       castling = { wK: true, wQ: true, bK: true, bQ: true };
@@ -1866,7 +2272,6 @@
       history = [];
       selected = null;
       legalMoves = [];
-      lastMove = null;
       gameOver = false;
       pendingPromotion = null;
       promoOverlay.classList.remove('show');
@@ -1899,11 +2304,30 @@
         for (const type of ['k','q','r','b','n','p']) srcs.add(PIECE_IMG[color][type]);
       }
       for (const color of ['w','b']) {
-        for (const k of Object.keys(START_KNIGHT_IMG[color])) srcs.add(START_KNIGHT_IMG[color][k]);
+        for (const pieceSrc of START_PIECE_IMG[color]) srcs.add(pieceSrc);
+        for (const pawnSrc of PAWN_IMG[color]) srcs.add(pawnSrc);
+      }
+      for (const color of ['b','w']) {
+        for (const frames of Object.values(PAWN_ANIMATION_FRAMES[color])) {
+          for (const frameSrc of frames) srcs.add(frameSrc);
+        }
+      }
+      for (const frames of Object.values(BISHOP_ANIMATION_FRAMES.b)) {
+        for (const frameSrc of frames) srcs.add(frameSrc);
+      }
+      for (const frames of Object.values(KNIGHT_ANIMATION_FRAMES.b)) {
+        for (const frameSrc of frames) srcs.add(frameSrc);
+      }
+      for (const frames of Object.values(ROOK_ANIMATION_FRAMES.b)) {
+        for (const frameSrc of frames) srcs.add(frameSrc);
+      }
+      for (const frames of Object.values(QUEEN_ANIMATION_FRAMES.b)) {
+        for (const frameSrc of frames) srcs.add(frameSrc);
       }
       for (const src of srcs) {
         const img = new Image();
         img.src = src;
+        if (src.includes('_anim/')) ANIMATION_IMAGE_CACHE.set(src, img);
       }
     }
 
